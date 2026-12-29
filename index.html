@@ -1256,5 +1256,164 @@
 
     window.onload = init;
   </script>
+   (function () {
+    const $ = (id) => document.getElementById(id);
+    let kcal100 = null; // kcal pour 100 g / 100 ml du produit en cours
+
+    // Champ « Poids par unité », nécessaire pour calculer les calories par unité
+    $('prod-kcal').closest('.grid').insertAdjacentHTML('beforebegin', `
+      <div>
+        <label class="block text-xs font-semibold text-slate-700 mb-1">Poids / volume d'une unité (g ou ml)</label>
+        <input id="prod-weight" type="number" min="0" step="any" placeholder="Ex: 500" class="w-full px-3 py-2 text-sm border border-slate-200 rounded-xl" />
+      </div>`);
+
+    function recalc() {
+      if (kcal100 === null) return;
+      const unit = $('prod-unit').value;
+      const weight = parseFloat($('prod-weight').value);
+      if (unit === 'kg' || unit === 'L') $('prod-kcal').value = Math.round(kcal100 * 10);
+      else if (weight > 0) $('prod-kcal').value = Math.round(kcal100 * weight / 100);
+      else $('prod-kcal').value = 0;
+    }
+    $('prod-weight').addEventListener('input', recalc);
+    $('prod-unit').addEventListener('change', recalc);
+    $('prod-kcal').addEventListener('input', () => { kcal100 = null; }); // saisie manuelle prioritaire
+
+    // Famille d'après les catégories Open Food Facts
+    function familyFromOFF(p) {
+      const clean = (s) => String(s || '').toLowerCase().replace(/-/g, ' ');
+      const g1 = clean(p.pnns_groups_1);
+      const g2 = clean(p.pnns_groups_2);
+      const tags = p.categories_tags || [];
+      const has = (...t) => t.some(x => tags.includes('en:' + x));
+
+      if (has('waters') && !has('flavored-waters')) return 'eau';
+      if (g2 === 'legumes' || has('pulses')) return 'proteines';
+      if (g2 === 'nuts') return 'graisses';
+      if (g1 === 'cereals and potatoes') return 'feculents';
+      if (g1 === 'fruits and vegetables') return 'legumes';
+      if (g1 === 'fish meat eggs' || g1 === 'milk and dairy products') return 'proteines';
+      if (['fat and sauces', 'sugary snacks', 'salty snacks'].includes(g1)) return 'graisses';
+      return null; // plats préparés, boissons, inconnu : à choisir à la main
+    }
+
+    // Repli pour la saisie manuelle : [mots-clés, famille, kcal/100 g]. L'ordre compte.
+    const GUIDE = [
+      [/\beau (de source|minerale)|^(packs? d'|bouteilles? d')?eau\b/, 'eau', 0],
+      [/\bthon\b/, 'proteines', 130],
+      [/\b(sardines?|maquereaux?)\b/, 'proteines', 200],
+      [/\bharicots? verts?\b/, 'legumes', 25],
+      [/\b(lentilles?|pois chiches?|haricots?)\b.*\b(conserve|boite|bocal)/, 'proteines', 110],
+      [/\b(lentilles?|pois chiches?|pois casses|haricots?)\b/, 'proteines', 340],
+      [/\b(pommes? de terre|patates?)\b/, 'feculents', 80],
+      [/\b(pates|spaghettis?|coquillettes?|riz|semoule|farine|quinoa|boulgour)\b/, 'feculents', 350],
+      [/\b(avoine|cereales|muesli|biscottes?)\b/, 'feculents', 380],
+      [/\b(tomates?|ratatouille|carottes?|courgettes?|champignons?|epinards?)\b/, 'legumes', 30],
+      [/\b(compote|pommes?|poires?|bananes?|oranges?|peches?|abricots?)\b/, 'legumes', 65],
+      [/\bhuile\b/, 'graisses', 825],
+      [/\bbeurre\b/, 'graisses', 745],
+      [/\bchocolat\b/, 'graisses', 550],
+      [/\bsucre\b/, 'graisses', 400],
+      [/\bmiel\b/, 'graisses', 320],
+      [/\boeufs?\b/, 'proteines', 145],
+      [/\blait\b/, 'proteines', 47],
+      [/\bfromage\b/, 'proteines', 350]
+    ];
+    const normalize = (s) => s.toLowerCase().replace(/œ/g, 'oe').replace(/’/g, "'")
+      .normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim();
+
+    $('prod-name').addEventListener('change', () => {
+      if ($('prod-id').value) return; // on ne touche pas aux produits existants
+      const name = normalize($('prod-name').value);
+      const found = GUIDE.find(([re]) => re.test(name));
+      if (!found) return;
+      $('prod-family').value = found[1];
+      kcal100 = found[2];
+      const w = name.match(/(\d+(?:[.,]\d+)?)\s*(kg|g|ml|cl|l)\b/); // ex : « 500g », « 1L »
+      if (w) {
+        const factor = { kg: 1000, g: 1, ml: 1, cl: 10, l: 1000 }[w[2]];
+        $('prod-weight').value = parseFloat(w[1].replace(',', '.')) * factor;
+      }
+      recalc();
+    });
+
+    // Remplace la recherche par code-barres d'origine
+    window.lookupBarcode = async function (barcode) {
+      const code = (barcode || '').trim();
+      if (!code) return;
+      closeScanner();
+
+      const status = $('scan-status');
+      const say = (msg, color) => {
+        status.className = `text-xs text-center font-medium px-3 py-2 rounded-xl bg-${color}-50 text-${color}-700`;
+        status.textContent = msg;
+      };
+      say(`Recherche du code ${code} sur Open Food Facts...`, 'sky');
+
+      try {
+        const fields = 'product_name,product_name_fr,quantity,product_quantity,nutriments,categories_tags,pnns_groups_1,pnns_groups_2';
+        const res = await fetch(`https://world.openfoodfacts.org/api/v2/product/${encodeURIComponent(code)}.json?fields=${fields}`);
+        const json = await res.json();
+        if (json.status !== 1 || !json.product) {
+          say(`Code ${code} non trouvé. Remplissez la fiche manuellement.`, 'amber');
+          return;
+        }
+        const p = json.product;
+        const name = p.product_name_fr || p.product_name || 'Produit scanné';
+        $('prod-name').value = name + (p.quantity ? ` (${p.quantity})` : '');
+        $('prod-weight').value = parseFloat(p.product_quantity) || '';
+
+        const family = familyFromOFF(p);
+        if (family) $('prod-family').value = family;
+
+        const energy = parseFloat((p.nutriments || {})['energy-kcal_100g']);
+        kcal100 = family === 'eau' ? 0 : (Number.isFinite(energy) ? energy : null);
+        if (kcal100 === null) $('prod-kcal').value = 0;
+        recalc();
+
+        const missing = [];
+        if (!family) missing.push('la famille');
+        if (kcal100 === null) missing.push('les calories');
+        else if (kcal100 > 0 && !(parseFloat($('prod-weight').value) > 0)) missing.push('le poids par unité');
+        if (missing.length) say(`Produit trouvé. À compléter : ${missing.join(', ')}.`, 'amber');
+        else say('Produit trouvé ! Vérifiez la famille et les calories.', 'emerald');
+      } catch (e) {
+        say('Impossible de joindre Open Food Facts (hors-ligne ?).', 'rose');
+      }
+    };
+
+    // Changer de famille ne doit pas écraser des calories déjà trouvées
+    const originalEstimate = window.autoEstimateKcal;
+    window.autoEstimateKcal = function () {
+      if (kcal100 === null) originalEstimate();
+    };
+
+    // Remise à zéro à chaque ouverture de la fiche
+    const originalOpen = window.openProductModal;
+    window.openProductModal = function (id) {
+      kcal100 = null;
+      originalOpen(id);
+      const item = items.find(i => i.id === id);
+      $('prod-weight').value = item && item.weight ? item.weight : '';
+    };
+
+    // Mémorise le poids (et les litres pour l'eau)
+    const originalSave = window.saveProduct;
+    window.saveProduct = function (e) {
+      const id = $('prod-id').value;
+      const weight = parseFloat($('prod-weight').value) || 0;
+      const old = items.find(i => i.id === id);
+      originalSave(e);
+      const item = id ? items.find(i => i.id === id) : items[items.length - 1];
+      if (!item) return;
+      if (weight) item.weight = weight;
+      if (item.family === 'eau' && item.unit !== 'L') {
+        if (weight) item.litersPerUnit = weight / 1000;
+        else if (old && old.unit === item.unit) item.litersPerUnit = old.litersPerUnit;
+      }
+      saveToStorage();
+      renderAll();
+    };
+  })();
 </body>
 </html>
