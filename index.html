@@ -1414,6 +1414,18 @@
       saveToStorage();
       renderAll();
     };
+      // Fermeture de la caméra : un seul arrêt, sans erreur
+    window.closeScanner = function () {
+      const scanner = html5QrCode;
+      html5QrCode = null;
+      $('scanner-modal').classList.add('hidden');
+      if (!scanner) return;
+      try {
+        scanner.stop().catch(() => {});
+      } catch (e) {
+        // la caméra était déjà arrêtée
+      }
+    };
   })();
   </script>
 </body>
