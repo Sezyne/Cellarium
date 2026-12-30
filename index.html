@@ -60,6 +60,8 @@
       padding-bottom: max(0.5rem, env(safe-area-inset-bottom));
     }
   </style>
+  <link rel="manifest" href="manifest.webmanifest" />
+  <link rel="apple-touch-icon" href="icon-192.png" />
 </head>
 <body class="text-slate-800 min-h-screen flex flex-col">
 
@@ -226,7 +228,7 @@
       </div>
 
       <!-- Produits sous le seuil minimum -->
-      <div class="bg-white rounded-2xl p-4 shadow-sm border border-slate-200/80">
+      <div class="hidden bg-white rounded-2xl p-4 shadow-sm border border-slate-200/80">
         <div class="flex items-center justify-between mb-3">
           <h2 class="text-sm font-bold text-slate-900">Produits sous le seuil min.</h2>
           <span id="shopping-count-badge" class="text-xs font-semibold px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700">0</span>
@@ -402,7 +404,7 @@
           </div>
         </div>
 
-        <div class="grid grid-cols-3 gap-2.5">
+        <div class="grid grid-cols-2 gap-2.5">
           <div>
             <label class="block text-xs font-semibold text-slate-700 mb-1">Quantité *</label>
             <input id="prod-qty" type="number" step="0.1" min="0" required value="1" class="w-full px-3 py-2 text-sm border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500" />
@@ -416,10 +418,6 @@
               <option value="boîtes">boîtes</option>
               <option value="paquets">paquets</option>
             </select>
-          </div>
-          <div>
-            <label class="block text-xs font-semibold text-slate-700 mb-1">Seuil min.</label>
-            <input id="prod-min" type="number" step="0.1" min="0" value="2" class="w-full px-3 py-2 text-sm border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500" />
           </div>
         </div>
 
@@ -908,16 +906,17 @@
                 <i data-lucide="${f.icon}" class="w-4 h-4 ${f.textColor}"></i>
                 ${f.label}
               </span>
-              <span class="text-xs font-bold text-rose-600">Manque ~${Math.ceil(missingDays)} j</span>
+              <span class="text-xs font-bold text-rose-600">Manque ~${Math.ceil(missingDays)} j<br><span class="font-normal">${f.isWater ? Math.ceil(stats.targetWater - st.liters) + ' L' : Math.ceil(stats.targetKcal * f.share - st.kcal).toLocaleString('fr-FR') + ' kcal'}</span></span>
             </div>`;
         }).join('');
       }
 
       // 2. Produits sous le seuil minimum
+      items.forEach(i => { i.minQty = 0; });
       const lowItems = items.filter(i => Number(i.qty) < Number(i.minQty || 0));
       document.getElementById('shopping-count-badge').textContent = lowItems.length;
       const dot = document.getElementById('nav-shop-dot');
-      if (lowItems.length > 0) dot.classList.remove('hidden'); else dot.classList.add('hidden');
+      if (missingFams.length > 0) dot.classList.remove('hidden'); else dot.classList.add('hidden');
 
       const listEl = document.getElementById('shopping-items-list');
       if (lowItems.length === 0) {
@@ -991,7 +990,6 @@
         document.getElementById('prod-location').value = item.location || '';
         document.getElementById('prod-qty').value = item.qty;
         document.getElementById('prod-unit').value = item.unit || 'unités';
-        document.getElementById('prod-min').value = item.minQty || 0;
         document.getElementById('prod-kcal').value = item.kcalPerUnit || 0;
         document.getElementById('prod-expiry').value = item.expiry;
       } else {
@@ -1018,7 +1016,7 @@
         location: document.getElementById('prod-location').value.trim(),
         qty: parseFloat(document.getElementById('prod-qty').value) || 0,
         unit: document.getElementById('prod-unit').value,
-        minQty: parseFloat(document.getElementById('prod-min').value) || 0,
+        minQty: 0,
         kcalPerUnit: parseFloat(document.getElementById('prod-kcal').value) || 0,
         expiry: document.getElementById('prod-expiry').value
       };
@@ -1529,6 +1527,93 @@
       item.macros = Object.fromEntries(raw);
       saveToStorage();
       renderAll();
+    };
+  })();
+  </script>
+  <!-- ===== AJOUT : code-barres mémorisé et hors connexion ===== -->
+  <script>
+  (function () {
+    const $ = (id) => document.getElementById(id);
+    let source = null; // lot déjà connu servant de modèle
+
+    $('prod-name').parentElement.insertAdjacentHTML('afterend', `
+      <div>
+        <label class="block text-xs font-semibold text-slate-700 mb-1">Code-barres</label>
+        <input id="prod-barcode" type="text" inputmode="numeric" class="w-full px-3 py-2 text-sm border border-slate-200 rounded-xl" />
+      </div>`);
+
+    const originalOpen = window.openProductModal;
+    window.openProductModal = function (id) {
+      source = null;
+      originalOpen(id);
+      const item = items.find(i => i.id === id);
+      $('prod-barcode').value = (item && item.barcode) || '';
+    };
+
+    const originalLookup = window.lookupBarcode;
+    window.lookupBarcode = async function (barcode) {
+      const code = (barcode || '').trim();
+      if (!code) return;
+      const known = [...items].reverse().find(i => i.barcode === code);
+
+      // Produit connu pendant un ajout : nouveau lot prérempli, même hors connexion
+      if (known && !$('prod-id').value) {
+        closeScanner();
+        openProductModal(known.id);
+        source = known;
+        $('prod-id').value = '';
+        $('prod-qty').value = 1;
+        $('prod-expiry').value = '';
+        $('modal-title').textContent = 'Nouveau lot';
+        const status = $('scan-status');
+        status.className = 'text-xs text-center font-medium px-3 py-2 rounded-xl bg-emerald-50 text-emerald-700';
+        status.textContent = 'Produit déjà connu : indiquez la quantité et la date de péremption.';
+        return;
+      }
+      $('prod-barcode').value = code;
+      await originalLookup(code);
+    };
+
+    const originalSave = window.saveProduct;
+    window.saveProduct = function (e) {
+      const id = $('prod-id').value;
+      const code = $('prod-barcode').value.trim();
+      const model = source;
+      originalSave(e);
+      const item = id ? items.find(i => i.id === id) : items[items.length - 1];
+      if (!item) return;
+      if (code) item.barcode = code;
+      if (model && model.litersPerUnit && !item.litersPerUnit && model.unit === item.unit) item.litersPerUnit = model.litersPerUnit;
+      saveToStorage();
+      renderAll();
+    };
+
+    if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+  })();
+  </script>
+  <!-- ===== AJOUT : icônes en emojis ===== -->
+  <script>
+  (function () {
+    const EMOJIS = {
+      'droplets': '💧', 'wheat': '🍝', 'carrot': '🥕', 'beef': '🍗', 'zap': '🍫', 'sparkles': '🧼',
+      'layout-dashboard': '🏠', 'boxes': '🥫', 'shopping-cart': '🛒', 'settings': '⚙️',
+      'scan-barcode': '📷', 'camera': '📷', 'search': '🔍', 'pencil': '✏️', 'trash-2': '🗑️',
+      'users': '👨‍👩‍👧‍👦', 'flame': '🔥', 'clock': '⏰', 'alert-triangle': '⚠️', 'package-open': '📦', 'shield-check': '🛡️'
+    };
+    if (!window.lucide) return;
+    const originalIcons = lucide.createIcons.bind(lucide);
+    lucide.createIcons = function () {
+      document.querySelectorAll('i[data-lucide]').forEach((el) => {
+        const emoji = EMOJIS[el.getAttribute('data-lucide')];
+        if (!emoji) return; // les autres icônes restent en dessin
+        const span = document.createElement('span');
+        span.textContent = emoji;
+        span.setAttribute('aria-hidden', 'true');
+        span.style.cssText = 'display:inline-block;line-height:1;font-size:' +
+          (el.classList.contains('w-8') ? '2rem' : el.classList.contains('w-5') ? '1.35rem' : '1.05rem');
+        el.replaceWith(span);
+      });
+      originalIcons();
     };
   })();
   </script>
