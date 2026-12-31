@@ -507,11 +507,14 @@
     // Familles d'aliments avec part calorique cible pour un équilibre sur 30j
     const FAMILIES = [
       { id: 'eau', label: 'Eau', icon: 'droplets', color: 'bg-sky-500', textColor: 'text-sky-600', bgSoft: 'bg-sky-50', defaultKcal: 0, isWater: true },
-      { id: 'feculents', label: 'Féculents', icon: 'wheat', color: 'bg-amber-500', textColor: 'text-amber-600', bgSoft: 'bg-amber-50', defaultKcal: 1700, share: 0.45 },
       { id: 'legumes', label: 'Légumes & Fruits', icon: 'carrot', color: 'bg-emerald-500', textColor: 'text-emerald-600', bgSoft: 'bg-emerald-50', defaultKcal: 250, share: 0.12 },
-      { id: 'proteines', label: 'Protéines', icon: 'beef', color: 'bg-rose-500', textColor: 'text-rose-600', bgSoft: 'bg-rose-50', defaultKcal: 550, share: 0.25 },
-      { id: 'graisses', label: 'Matières grasses & Énergie', icon: 'zap', color: 'bg-yellow-500', textColor: 'text-yellow-600', bgSoft: 'bg-yellow-50', defaultKcal: 3500, share: 0.18 },
-      { id: 'autres', label: 'Autres / Hygiène', icon: 'sparkles', color: 'bg-purple-500', textColor: 'text-purple-600', bgSoft: 'bg-purple-50', defaultKcal: 0, isOther: true }
+      { id: 'feculents', label: 'Féculents & Céréales', icon: 'wheat', color: 'bg-amber-500', textColor: 'text-amber-600', bgSoft: 'bg-amber-50', defaultKcal: 1700, share: 0.45 },
+      { id: 'proteines', label: 'Viande & Poisson', icon: 'beef', color: 'bg-rose-500', textColor: 'text-rose-600', bgSoft: 'bg-rose-50', defaultKcal: 300, share: 0.15 },
+      { id: 'laitiers', label: 'Produits laitiers', icon: 'cheese', color: 'bg-cyan-500', textColor: 'text-cyan-600', bgSoft: 'bg-cyan-50', defaultKcal: 600, share: 0.10 },
+      { id: 'graisses', label: 'Huiles & Condiments', icon: 'oil', color: 'bg-yellow-500', textColor: 'text-yellow-600', bgSoft: 'bg-yellow-50', defaultKcal: 3500, share: 0.08 },
+      { id: 'sucre', label: 'Petit-déjeuner & Sucré', icon: 'cookie', color: 'bg-orange-500', textColor: 'text-orange-600', bgSoft: 'bg-orange-50', defaultKcal: 1500, share: 0.07 },
+      { id: 'aperitif', label: 'Fruits secs & Apéritif', icon: 'nut', color: 'bg-lime-500', textColor: 'text-lime-600', bgSoft: 'bg-lime-50', defaultKcal: 1000, share: 0.03 },
+      { id: 'autres', label: 'Hygiène', icon: 'sparkles', color: 'bg-purple-500', textColor: 'text-purple-600', bgSoft: 'bg-purple-50', defaultKcal: 0, isOther: true }
     ];
 
     const DEFAULT_SETTINGS = {
@@ -1595,7 +1598,7 @@
   <script>
   (function () {
     const EMOJIS = {
-      'droplets': '💧', 'wheat': '🍝', 'carrot': '🥕', 'beef': '🍗', 'zap': '🍫', 'sparkles': '🧼',
+      'droplets': '💧', 'wheat': '🍝', 'carrot': '🥕', 'beef': '🍗', 'zap': '🍫', 'sparkles': '🧼', 'oil': '🫒', 'cookie': '🥣', 'nut': '🥜', 'cheese': '🧀',
       'layout-dashboard': '🏠', 'boxes': '🥫', 'shopping-cart': '🛒', 'settings': '⚙️',
       'scan-barcode': '📷', 'camera': '📷', 'search': '🔍', 'pencil': '✏️', 'trash-2': '🗑️',
       'users': '👨‍👩‍👧‍👦', 'flame': '🔥', 'clock': '⏰', 'alert-triangle': '⚠️', 'package-open': '📦', 'shield-check': '🛡️'
@@ -1615,6 +1618,70 @@
       });
       originalIcons();
     };
+  })();
+  </script>
+  <!-- ===== AJOUT : classement dans les nouvelles familles ===== -->
+  <script>
+  (function () {
+    const $ = (id) => document.getElementById(id);
+    // L'ordre compte : la première règle qui correspond l'emporte
+    const RULES = [
+      ['eau', /\beau (de source|minerale)|^(packs? d'|bouteilles? d')?eaux?\b/],
+      ['autres', /\b(savons?|lingettes?|dentifrice|shampo?ing|lessive|papier toilette|mouchoirs?|desinfectant|couches)\b/],
+      ['proteines', /\b(thon|sardines?|maquereaux?|saumon|poissons?|anchois|poulet|boeuf|porc|jambon|saucisses?|saucissons?|viande|pate|terrine|rillettes|cassoulet)\b(?! (a tartiner|de fruits?))/],
+      ['sucre', /\b(pate a tartiner|beurre de cacahuetes?|chocolat|sucre|miel|confitures?|cafe|the|cacao|biscuits?|gateaux?|bonbons?|muesli|cereales|compotes?)\b/],
+      ['aperitif', /\b(chips|cacahuetes?|amandes?|noix|noisettes?|pistaches?|cajou|raisins secs|abricots secs|dattes?|pruneaux|figues sechees|fruits secs|crackers?|aperitifs?)\b/],
+      ['laitiers', /\b(lait(?! de coco)|fromages?|yaourts?|yogourts?|creme(?! de marrons)|beurre|emmental|gruyere|comte|camembert|mozzarella|parmesan|petits suisses)\b/],
+      ['graisses', /\b(huiles?|vinaigre|sel|poivre|moutarde|mayonnaise|ketchup|epices?|bouillons?|sauces?|lait de coco)\b/],
+      ['legumes', /\bharicots? verts?\b/],
+      ['feculents', /\b(pates|spaghettis?|coquillettes?|riz|semoule|farine|quinoa|boulgour|avoine|biscottes?|pain|lentilles?|pois chiches?|pois casses|haricots?|pommes? de terre|puree|patates?)\b/],
+      ['legumes', /\b(tomates?|ratatouille|carottes?|courgettes?|champignons?|epinards?|petits pois|mais|legumes?|soupes?|pommes?|poires?|bananes?|oranges?|peches?|abricots?|ananas|fruits?)\b/],
+      ['proteines', /\boeufs?\b/]
+    ];
+    const classify = (name) => {
+      const n = String(name || '').toLowerCase().replace(/œ/g, 'oe').replace(/’/g, "'")
+        .normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+      const rule = RULES.find(([, re]) => re.test(n));
+      return rule ? rule[0] : null;
+    };
+    const applyFamily = (family) => { if (family) $('prod-family').value = family; };
+
+    $('prod-name').addEventListener('change', () => {
+      if (!$('prod-id').value) applyFamily(classify($('prod-name').value));
+    });
+
+    // Après un scan : le nom d'abord, sinon le rayon indiqué par Open Food Facts
+    let scanned = null;
+    window.addEventListener('produit-scanne', (e) => { scanned = e.detail; });
+    const originalLookup = window.lookupBarcode;
+    window.lookupBarcode = async function (barcode) {
+      scanned = null;
+      await originalLookup(barcode);
+      if (!scanned) return;
+      const group = String(scanned.pnns_groups_1 || '').toLowerCase().replace(/-/g, ' ');
+      applyFamily(classify($('prod-name').value) ||
+        (group === 'milk and dairy products' ? 'laitiers' : group === 'sugary snacks' ? 'sucre' : group === 'salty snacks' ? 'aperitif' : null));
+    };
+
+    // Reclassement unique des produits déjà enregistrés
+    window.addEventListener('load', () => {
+      let dejaClasse;
+      try {
+        if (localStorage.getItem('cellarium_familles_v3')) return;
+        dejaClasse = !!localStorage.getItem('cellarium_familles_v2');
+      } catch (e) { return; }
+      items.forEach((item) => {
+        const family = classify(item.name);
+        if (!family || family === item.family) return;
+        if (dejaClasse && family !== 'laitiers') return; // respecte vos corrections
+        item.oldFamily = item.family;
+        item.family = family;
+      });
+      saveToStorage();
+      renderAll();
+      localStorage.setItem('cellarium_familles_v2', '1');
+      localStorage.setItem('cellarium_familles_v3', '1');
+    });
   })();
   </script>
 </body>
